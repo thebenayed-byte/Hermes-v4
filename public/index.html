@@ -1,0 +1,347 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Hèrmes Messenger</title>
+<script src="/socket.io/socket.io.js"></script>
+
+<style>
+body{
+    margin:0;
+    font-family:'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+    background:linear-gradient(135deg,#1a1c23,#111b21);
+    display:flex;
+    justify-content:center;
+    align-items:center;
+    height:100vh;
+}
+
+/* Cube principal */
+#chatContainer{
+    width:95%;
+    max-width:420px;
+    height:90%;
+    background:#1f222b;
+    border-radius:20px;
+    display:flex;
+    flex-direction:column;
+    overflow:hidden;
+    box-shadow:0 8px 20px rgba(0,0,0,0.5);
+}
+
+/* Titre */
+#header{
+    background:#00bfa5;
+    color:white;
+    text-align:center;
+    padding:18px 0;
+    font-size:22px;
+    font-weight:bold;
+    letter-spacing:1px;
+}
+
+/* CONNECTES EN HAUT */
+#users{
+    display:flex;
+    overflow-x:auto;
+    background:#2a2d38;
+    padding:8px 5px;
+}
+
+.user{
+    background:#373b48;
+    padding:8px 16px;
+    border-radius:30px;
+    margin-right:8px;
+    cursor:pointer;
+    white-space:nowrap;
+    font-size:14px;
+    color:white;
+    transition:0.2s;
+}
+
+.user:hover{
+    background:#00bfa5;
+}
+
+.user.active{
+    background:#00bfa5;
+}
+
+/* ZONE MESSAGES */
+#chatArea{
+    flex:1;
+    display:flex;
+    flex-direction:column;
+    padding:8px;
+    background:#181a21;
+}
+
+#messages{
+    flex:1;
+    overflow-y:auto;
+    display:flex;
+    flex-direction:column;
+    padding:5px;
+}
+
+/* Bulles */
+.message{
+    margin:5px 0;
+    padding:10px 15px;
+    border-radius:18px;
+    font-size:15px;
+    word-break: break-word;
+    max-width:75%;
+    box-shadow:0 2px 6px rgba(0,0,0,0.3);
+}
+
+.me{
+    background:#00bfa5;
+    align-self:flex-end;
+    color:#fff;
+}
+
+.other{
+    background:#2f323c;
+    align-self:flex-start;
+    color:#fff;
+}
+
+/* typing notice */
+#typingNotice{
+    font-size:12px;
+    color:#aaa;
+    margin-left:5px;
+    margin-bottom:3px;
+}
+
+/* INPUT BAS */
+#chatInput{
+    display:flex;
+    padding:8px;
+    background:#2a2d38;
+    border-top:1px solid #3a3d48;
+}
+
+#chatInput input{
+    flex:1;
+    padding:12px 18px;
+    border-radius:30px;
+    border:none;
+    font-size:15px;
+    outline:none;
+    background:#1f222b;
+    color:#fff;
+}
+
+/* Écran connexion */
+#login{
+    width:95%;
+    max-width:420px;
+    text-align:center;
+    background:#1f222b;
+    padding:25px;
+    border-radius:20px;
+    box-shadow:0 8px 20px rgba(0,0,0,0.5);
+}
+
+#login h2{
+    color:white;
+    margin-bottom:10px;
+}
+
+#login p{
+    color:#ccc;
+    margin-bottom:20px;
+    font-size:14px;
+}
+
+#login input{
+    width:90%;
+    padding:12px;
+    border-radius:25px;
+    border:none;
+    font-size:16px;
+    outline:none;
+    background:#2a2d38;
+    color:white;
+    margin-bottom:10px;
+}
+
+#login button{
+    width:92%;
+    padding:12px;
+    border-radius:25px;
+    border:none;
+    background:#00bfa5;
+    color:white;
+    font-size:16px;
+    cursor:pointer;
+    transition:0.2s;
+}
+
+#login button:hover{
+    background:#00d0b0;
+}
+</style>
+</head>
+<body>
+
+<div id="login">
+    <h2>Bienvenue à Hèrmes Messenger</h2>
+    <p>Entrez votre pseudo pour commencer à discuter</p>
+    <input type="text" id="pseudo" placeholder="Ton pseudo" 
+           autocomplete="off" autocorrect="off" spellcheck="false" value="">
+    <button onclick="login()">Entrer</button>
+</div>
+
+<div id="chatContainer" style="display:none;">
+    <div id="header">Hèrmes Messenger</div>
+    <div id="users"></div>
+    <div id="chatArea">
+        <div id="messages"></div>
+        <div id="chatInput">
+            <input id="msgInput" placeholder="Message..." 
+                   autocomplete="off" autocorrect="off" spellcheck="false" value="">
+        </div>
+    </div>
+</div>
+
+<script>
+const socket = io();
+let myPseudo="";
+let currentChat="";
+let allMessages=[];
+let typingTimeout;
+
+// Supprimer tout caractère fantôme au chargement
+window.addEventListener("load", ()=>{
+    const pseudoInput = document.getElementById("pseudo");
+    const msgInput = document.getElementById("msgInput");
+
+    pseudoInput.value = "";
+    msgInput.value = "";
+
+    // Bloquer le q fantôme au premier caractère
+    pseudoInput.addEventListener("keydown",(e)=>{
+        if(e.target.value === "" && e.key === "q"){ e.preventDefault(); }
+    });
+
+    msgInput.addEventListener("keydown",(e)=>{
+        if(e.target.value === "" && e.key === "q"){ e.preventDefault(); }
+    });
+});
+
+// LOGIN
+function login(){
+    myPseudo=document.getElementById("pseudo").value.trim();
+    if(!myPseudo) return;
+    socket.emit("login", myPseudo);
+    document.getElementById("login").style.display="none";
+    document.getElementById("chatContainer").style.display="flex";
+}
+
+// ENCRYPT SIMPLE
+function encrypt(text){ return btoa(text); }
+function decrypt(text){ return atob(text); }
+
+// LISTE CONNECTES
+socket.on("userList",(list)=>{
+    const usersDiv=document.getElementById("users");
+    usersDiv.innerHTML="";
+    list.forEach(user=>{
+        if(user!==myPseudo){
+            const div=document.createElement("div");
+            div.className="user";
+            div.innerText=user;
+            div.onclick=()=>selectUser(user,div);
+            usersDiv.appendChild(div);
+        }
+    });
+});
+
+// CHARGER ANCIENS MESSAGES
+socket.on("loadMessages",(msgs)=>{ allMessages=msgs; });
+
+// SELECTION CONVERSATION
+function selectUser(user,element){
+    currentChat=user;
+    document.querySelectorAll(".user").forEach(u=>u.classList.remove("active"));
+    element.classList.add("active");
+
+    const box=document.getElementById("messages");
+    box.innerHTML="";
+
+    allMessages.forEach(msg=>{
+        if((msg.from===currentChat && msg.to===myPseudo) || (msg.from===myPseudo && msg.to===currentChat)){
+            displayMessage(msg);
+        }
+    });
+}
+
+// ENVOI AVEC ENTREE
+const msgInput = document.getElementById("msgInput");
+msgInput.addEventListener("keypress",function(e){
+    if(e.key==="Enter"){ sendMessage(); }
+});
+
+// TYPING
+msgInput.addEventListener("input", ()=>{
+    if(!currentChat) return;
+    socket.emit("typing", { to: currentChat, typing:true });
+
+    clearTimeout(typingTimeout);
+    typingTimeout = setTimeout(()=> {
+        socket.emit("typing", { to: currentChat, typing:false });
+    }, 1000);
+});
+
+// ENVOI MESSAGE
+function sendMessage(){
+    if(!msgInput.value.trim() || !currentChat) return;
+
+    const msg = { to: currentChat, message: encrypt(msgInput.value) };
+    socket.emit("privateMessage", msg);
+    socket.emit("typing", { to: currentChat, typing:false });
+    msgInput.value="";
+}
+
+// RECEPTION MESSAGE
+socket.on("privateMessage",(msg)=>{
+    allMessages.push(msg);
+    if(msg.from===currentChat || msg.to===currentChat){
+        displayMessage(msg);
+    }
+});
+
+// TYPING RECEPTION
+socket.on("typing",(data)=>{
+    const box = document.getElementById("messages");
+    const oldNotice = document.getElementById("typingNotice");
+    if(oldNotice) oldNotice.remove();
+
+    if(data.typing){
+        const div = document.createElement("div");
+        div.id="typingNotice";
+        div.innerText = `${data.from} est en train d'écrire...`;
+        box.appendChild(div);
+        box.scrollTop = box.scrollHeight;
+    }
+});
+
+// AFFICHER MESSAGE
+function displayMessage(msg){
+    const box=document.getElementById("messages");
+    const div=document.createElement("div");
+    div.classList.add("message");
+    if(msg.from===myPseudo){ div.classList.add("me"); div.innerText=decrypt(msg.message); }
+    else{ div.classList.add("other"); div.innerText=decrypt(msg.message); }
+    box.appendChild(div);
+    box.scrollTop=box.scrollHeight;
+}
+</script>
+
+</body>
+</html>
